@@ -1,0 +1,127 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --bg-canvas: #DDE6E8;
+    --bg-surface: #EFF3F4;
+    --bg-recessed: #DAE2E5;
+    --bg-inset: #E6ECEE;
+    --border-hairline: #BFCBCE;
+    --ink-primary: #142328;
+    --ink-secondary: #3E5259;
+    --ink-muted: #5C7077;
+    --accent-ocean: #0F4C5C;
+    --accent-ocean-hover: #156073;
+    --accent-terracotta: #C85A32;
+    --accent-brass: #B47B2B;
+    --accent-amber: #D97706;
+    --atlas-land: #C7D4CE;
+    --atlas-land-high: #DFC8A6;
+    --atlas-sea-deep: #B5CBD0;
+  }
+
+  .dark {
+    --bg-canvas: #061318;
+    --bg-surface: #0F2329;
+    --bg-recessed: #0B1B20;
+    --bg-inset: #132C33;
+    --border-hairline: #1E414B;
+    --ink-primary: #E7F2F4;
+    --ink-secondary: #A9C4CB;
+    --ink-muted: #7898A1;
+    --accent-ocean: #14B8A6;
+    --accent-ocean-hover: #2DD4BF;
+    --accent-terracotta: #E07A54;
+    --accent-brass: #E0A44B;
+    --accent-amber: #F59E0B;
+    --atlas-land: #133840;
+    --atlas-land-high: #264843;
+    --atlas-sea-deep: #092128;
+  }
+
+  html {
+    font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Space Grotesk', 'Be Vietnam Pro', sans-serif;
+  }
+
+  .font-mono-tabular {
+    font-family: 'IBM Plex Mono', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Eye-catching Hypsometric & Bathymetric Geographic Atlas Canvas */
+.geo-atlas-bg {
+  background-color: #DDE6E8;
+  background-image:
+    radial-gradient(ellipse 72% 55% at 8% 15%, rgba(217, 119, 6, 0.16) 0%, transparent 65%),
+    radial-gradient(ellipse 68% 58% at 92% 18%, rgba(15, 76, 92, 0.14) 0%, transparent 64%),
+    radial-gradient(ellipse 75% 60% at 85% 88%, rgba(200, 90, 50, 0.13) 0%, transparent 65%),
+    radial-gradient(ellipse 65% 55% at 15% 85%, rgba(15, 76, 92, 0.13) 0%, transparent 62%),
+    linear-gradient(155deg, #E7ECEB 0%, #D9E4E6 48%, #E3E5DF 100%);
+}
+
+.dark .geo-atlas-bg {
+  background-color: #061318;
+  background-image:
+    radial-gradient(ellipse 72% 55% at 10% 16%, rgba(20, 184, 166, 0.17) 0%, transparent 64%),
+    radial-gradient(ellipse 65% 55% at 90% 18%, rgba(245, 158, 11, 0.09) 0%, transparent 60%),
+    radial-gradient(ellipse 75% 60% at 85% 86%, rgba(13, 148, 136, 0.18) 0%, transparent 65%),
+    radial-gradient(ellipse 65% 55% at 14% 86%, rgba(14, 116, 144, 0.16) 0%, transparent 62%),
+    linear-gradient(155deg, #061318 0%, #091E25 52%, #07171D 100%);
+}
+
+@keyframes current-drift {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -48;
+  }
+}
+
+.atlas-current-flow {
+  animation: current-drift 16s linear infinite;
+}
+
+.exam-lockdown {
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  body.exam-active-print-lock * {
+    display: none !important;
+    visibility: hidden !important;
+  }
+  body.exam-active-print-lock::after {
+    content: 'Không được phép in hoặc xuất PDF khi đang làm bài kiểm tra.';
+    display: block;
+    padding: 32px;
+    font-size: 16px;
+    font-weight: 700;
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Địa Lý 11 — Ôn tập KTTX",
+  "description": "Hệ thống ôn luyện và thi thử Kiểm tra thường xuyên Địa Lý 11 bám sát đề cương ôn tập: Kinh tế Mỹ La-tinh, Liên minh châu Âu (EU) và Tự nhiên Đông Nam Á.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
