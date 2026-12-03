@@ -12,7 +12,9 @@ import {
   Calculator,
   Layers,
   ListChecks,
-  Clock3
+  Clock3,
+  Shuffle,
+  RotateCcw
 } from 'lucide-react';
 import { CALC_COMING_SOON_MESSAGE } from '../data/calcQuestions';
 import { MC_QUESTIONS } from '../data/mcQuestions';
@@ -38,6 +40,33 @@ interface PracticeViewProps {
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
+const DEFAULT_OPTION_ORDER: [number, number, number, number] = [0, 1, 2, 3];
+
+function hashSeedKey(seed: number, key: string): number {
+  let h = seed >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  for (let i = 0; i < key.length; i++) {
+    h = Math.imul(h ^ key.charCodeAt(i), 0x27d4eb2f) >>> 0;
+    h = ((h << 15) | (h >>> 17)) >>> 0;
+  }
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+function getShuffledOptionOrder(seed: number, key: string): [number, number, number, number] {
+  const arr: [number, number, number, number] = [0, 1, 2, 3];
+  let state = hashSeedKey(seed + 7919, key) || 1;
+  for (let i = 3; i > 0; i--) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    const j = state % (i + 1);
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
+}
 
 export const PracticeView: React.FC<PracticeViewProps> = ({
   practice,
@@ -48,6 +77,9 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
   const [section, setSection] = useState<PracticeSection>(initialSection);
   const [topicFilter, setTopicFilter] = useState<TopicId | 'all'>(initialTopicFilter);
   const [onlyWrong, setOnlyWrong] = useState(false);
+  const [mixMode, setMixMode] = useState(false);
+  const [mixSeed, setMixSeed] = useState(1);
+  const [confirmGroupReset, setConfirmGroupReset] = useState(false);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [currentTfIdx, setCurrentTfIdx] = useState(0);
   const [matrixExpanded, setMatrixExpanded] = useState(true);
@@ -57,9 +89,14 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     setTopicFilter(initialTopicFilter);
     setSection(initialSection);
     setOnlyWrong(false);
+    setConfirmGroupReset(false);
     setCurrentIdx(0);
     setCurrentTfIdx(0);
   }, [initialTopicFilter, initialSection]);
+
+  useEffect(() => {
+    setConfirmGroupReset(false);
+  }, [section, topicFilter, onlyWrong]);
 
   const filteredMC = useMemo(() => {
     return MC_QUESTIONS.filter((q) => {
@@ -69,8 +106,26 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     });
   }, [topicFilter, onlyWrong, practice.wrongQueue]);
 
-  const safeIdx = Math.min(currentIdx, Math.max(0, filteredMC.length - 1));
-  const currentMC: MCQuestion | null = filteredMC[safeIdx] || null;
+  const displayedMC = useMemo(() => {
+    if (!mixMode) return filteredMC;
+    return [...filteredMC].sort(
+      (a, b) => hashSeedKey(mixSeed, a.id) - hashSeedKey(mixSeed, b.id)
+    );
+  }, [filteredMC, mixMode, mixSeed]);
+
+  const mcOptionOrderMap = useMemo(() => {
+    const map: Record<string, [number, number, number, number]> = {};
+    for (const q of MC_QUESTIONS) {
+      map[q.id] = mixMode ? getShuffledOptionOrder(mixSeed, q.id) : DEFAULT_OPTION_ORDER;
+    }
+    return map;
+  }, [mixMode, mixSeed]);
+
+  const safeIdx = Math.min(currentIdx, Math.max(0, displayedMC.length - 1));
+  const currentMC: MCQuestion | null = displayedMC[safeIdx] || null;
+  const activeOptionOrder = currentMC
+    ? mcOptionOrderMap[currentMC.id] || DEFAULT_OPTION_ORDER
+    : DEFAULT_OPTION_ORDER;
 
   const filteredTF = useMemo(() => {
     return TF_QUESTIONS.filter((q) => {
@@ -79,8 +134,73 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
     });
   }, [topicFilter]);
 
-  const safeTfIdx = Math.min(currentTfIdx, Math.max(0, filteredTF.length - 1));
-  const currentTF: TrueFalseQuestion | null = filteredTF[safeTfIdx] || null;
+  const displayedTF = useMemo(() => {
+    if (!mixMode) return filteredTF;
+    return [...filteredTF].sort(
+      (a, b) => hashSeedKey(mixSeed + 313, a.id) - hashSeedKey(mixSeed + 313, b.id)
+    );
+  }, [filteredTF, mixMode, mixSeed]);
+
+  const safeTfIdx = Math.min(currentTfIdx, Math.max(0, displayedTF.length - 1));
+  const currentTF: TrueFalseQuestion | null = displayedTF[safeTfIdx] || null;
+
+  const checkedInFilterCount = useMemo(() => {
+    if (section === 'mc') {
+      return displayedMC.filter((q) => Boolean(practice.mcChecked[q.id])).length;
+    }
+    if (section === 'tf') {
+      return displayedTF.filter((q) => Boolean(practice.tfChecked[q.id])).length;
+    }
+    return 0;
+  }, [section, displayedMC, displayedTF, practice.mcChecked, practice.tfChecked]);
+
+  const handleToggleMixMode = () => {
+    setMixMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setMixSeed((s) => s + 1);
+      }
+      return next;
+    });
+    setCurrentIdx(0);
+    setCurrentTfIdx(0);
+  };
+
+  const handleReshuffle = () => {
+    setMixMode(true);
+    setMixSeed((s) => s + 1);
+    setCurrentIdx(0);
+    setCurrentTfIdx(0);
+  };
+
+  const handleResetFilteredGroup = () => {
+    if (section === 'mc') {
+      const idsToClear = new Set(displayedMC.map((q) => q.id));
+      onUpdatePractice((prev) => {
+        const nextSel = { ...prev.mcSelected };
+        const nextChk = { ...prev.mcChecked };
+        for (const id of idsToClear) {
+          delete nextSel[id];
+          delete nextChk[id];
+        }
+        return { ...prev, mcSelected: nextSel, mcChecked: nextChk };
+      });
+      setCurrentIdx(0);
+    } else if (section === 'tf') {
+      const idsToClear = new Set(displayedTF.map((q) => q.id));
+      onUpdatePractice((prev) => {
+        const nextSel = { ...prev.tfSelected };
+        const nextChk = { ...prev.tfChecked };
+        for (const id of idsToClear) {
+          delete nextSel[id];
+          delete nextChk[id];
+        }
+        return { ...prev, tfSelected: nextSel, tfChecked: nextChk };
+      });
+      setCurrentTfIdx(0);
+    }
+    setConfirmGroupReset(false);
+  };
 
   const handleSelectMCOption = (q: MCQuestion, optionIndex: number) => {
     if (practice.mcChecked[q.id]) return;
@@ -161,7 +281,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
       }
       if (e.key === 'ArrowRight') {
         e.preventDefault();
-        setCurrentIdx((prev) => Math.min(filteredMC.length - 1, prev + 1));
+        setCurrentIdx((prev) => Math.min(displayedMC.length - 1, prev + 1));
         return;
       }
 
@@ -181,12 +301,15 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
       };
       if (e.key in keyMap) {
         e.preventDefault();
-        handleSelectMCOption(currentMC, keyMap[e.key]);
+        const mappedOrigIndex = activeOptionOrder[keyMap[e.key]];
+        if (typeof mappedOrigIndex === 'number') {
+          handleSelectMCOption(currentMC, mappedOrigIndex);
+        }
         return;
       }
       if (e.key === 'Enter' && practice.mcChecked[currentMC.id]) {
         e.preventDefault();
-        setCurrentIdx((prev) => Math.min(filteredMC.length - 1, prev + 1));
+        setCurrentIdx((prev) => Math.min(displayedMC.length - 1, prev + 1));
       }
     };
 
@@ -295,27 +418,88 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
               )}
             </div>
 
-            {section === 'mc' && (
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setMatrixExpanded((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E2E8EA] dark:bg-[#0B1B20] hover:bg-[#DAE2E5] dark:hover:bg-[#132C33] border border-[#BFCBCE] dark:border-[#1E414B] text-xs font-semibold text-[#142328] dark:text-[#E7F2F4] cursor-pointer whitespace-nowrap"
+                onClick={handleToggleMixMode}
+                aria-pressed={mixMode}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  mixMode
+                    ? 'bg-[#0F4C5C] dark:bg-[#14B8A6] border-[#0F4C5C] dark:border-[#14B8A6] text-[#EFF3F4] dark:text-[#042F2E]'
+                    : 'bg-[#E2E8EA] dark:bg-[#0B1B20] border-[#BFCBCE] dark:border-[#1E414B] text-[#3E5259] dark:text-[#A9C4CB] hover:bg-[#DAE2E5] dark:hover:bg-[#132C33]'
+                }`}
               >
-                <Grid3X3 className="w-3.5 h-3.5 text-[#0F4C5C] dark:text-[#2DD4BF]" aria-hidden="true" />
-                <span>Bảng {filteredMC.length} câu</span>
-                {matrixExpanded ? (
-                  <ChevronUp className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                )}
+                <Shuffle className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{section === 'mc' ? 'Trộn câu & đáp án' : 'Trộn thứ tự bài'}</span>
               </button>
-            )}
+
+              {mixMode && (
+                <button
+                  type="button"
+                  onClick={handleReshuffle}
+                  title="Xáo trộn lại thứ tự câu hỏi và đáp án"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#E2E8EA] dark:bg-[#0B1B20] hover:bg-[#DAE2E5] dark:hover:bg-[#132C33] border border-[#BFCBCE] dark:border-[#1E414B] text-xs font-semibold text-[#0F4C5C] dark:text-[#2DD4BF] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Trộn lại</span>
+                </button>
+              )}
+
+              {checkedInFilterCount > 0 && !confirmGroupReset && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmGroupReset(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#E2E8EA] dark:bg-[#0B1B20] hover:bg-[#DAE2E5] dark:hover:bg-[#132C33] border border-[#BFCBCE] dark:border-[#1E414B] text-xs font-medium text-[#3E5259] dark:text-[#A9C4CB] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Làm lại nhóm này ({checkedInFilterCount})</span>
+                </button>
+              )}
+
+              {confirmGroupReset && (
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F3DFDF] dark:bg-[#451A1A] border border-[#B02A2A] dark:border-[#F87171]">
+                  <span className="text-[11px] font-medium text-[#B02A2A] dark:text-[#FECACA] whitespace-nowrap">
+                    Xoá để làm lại?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleResetFilteredGroup}
+                    className="px-2 py-0.5 rounded bg-[#B02A2A] text-[#EFF3F4] text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    Đồng ý
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmGroupReset(false)}
+                    className="px-2 py-0.5 rounded bg-[#EFF3F4] dark:bg-[#0F2329] text-[#3E5259] dark:text-[#A9C4CB] text-[11px] font-medium cursor-pointer whitespace-nowrap"
+                  >
+                    Huỷ
+                  </button>
+                </div>
+              )}
+
+              {section === 'mc' && (
+                <button
+                  type="button"
+                  onClick={() => setMatrixExpanded((v) => !v)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#E2E8EA] dark:bg-[#0B1B20] hover:bg-[#DAE2E5] dark:hover:bg-[#132C33] border border-[#BFCBCE] dark:border-[#1E414B] text-xs font-semibold text-[#142328] dark:text-[#E7F2F4] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Grid3X3 className="w-3.5 h-3.5 text-[#0F4C5C] dark:text-[#2DD4BF]" aria-hidden="true" />
+                  <span>Bảng {displayedMC.length} câu</span>
+                  {matrixExpanded ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
+            </div>
           </div>
         )}
 
-        {section === 'mc' && matrixExpanded && filteredMC.length > 0 && (
+        {section === 'mc' && matrixExpanded && displayedMC.length > 0 && (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(38px,1fr))] gap-1.5 pt-1">
-            {filteredMC.map((q, idx) => {
+            {displayedMC.map((q, idx) => {
               const checked = Boolean(practice.mcChecked[q.id]);
               const isRight = checked && practice.mcSelected[q.id] === q.correctIndex;
               const isCurrent = idx === safeIdx;
@@ -330,14 +514,14 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                   key={q.id}
                   type="button"
                   onClick={() => setCurrentIdx(idx)}
-                  title={`${TOPIC_MAP[q.topicId].shortTitle} — ${q.originalLabel}`}
+                  title={`${TOPIC_MAP[q.topicId].shortTitle} — ${q.originalLabel}${mixMode ? ` (câu gốc #${q.order})` : ''}`}
                   className={`h-8 rounded-md border font-mono-tabular text-xs font-semibold cursor-pointer ${cls} ${
                     isCurrent
                       ? 'ring-2 ring-[#0F4C5C] dark:ring-[#14B8A6] ring-offset-1 ring-offset-[#EFF3F4] dark:ring-offset-[#0F2329]'
                       : ''
                   }`}
                 >
-                  {q.order}
+                  {mixMode ? idx + 1 : q.order}
                 </button>
               );
             })}
@@ -414,9 +598,18 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                         <span className="font-medium text-[#C85A32] dark:text-[#F59E0B]">
                           Nguyên văn đề cương HKI
                         </span>
+                        {mixMode && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1 font-semibold text-[#0F4C5C] dark:text-[#2DD4BF]">
+                              <Shuffle className="w-3 h-3" aria-hidden="true" />
+                              Đang trộn câu &amp; đáp án
+                            </span>
+                          </>
+                        )}
                       </div>
                       <span className="font-mono-tabular">
-                        {safeIdx + 1}/{filteredMC.length}
+                        {safeIdx + 1}/{displayedMC.length}
                       </span>
                     </div>
 
@@ -425,11 +618,12 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                     </h2>
 
                     <div className="space-y-2.5">
-                      {currentMC.options.map((opt, oIdx) => {
+                      {activeOptionOrder.map((origOptIdx, dispIdx) => {
+                        const opt = currentMC.options[origOptIdx];
                         const checked = Boolean(practice.mcChecked[currentMC.id]);
                         const selected = practice.mcSelected[currentMC.id];
-                        const isSelected = selected === oIdx;
-                        const isCorrectOpt = oIdx === currentMC.correctIndex;
+                        const isSelected = selected === origOptIdx;
+                        const isCorrectOpt = origOptIdx === currentMC.correctIndex;
 
                         let rowClass =
                           'bg-[#E2E8EA] dark:bg-[#0B1B20] border-[#BFCBCE] dark:border-[#1E414B] text-[#142328] dark:text-[#E7F2F4] hover:bg-[#DAE2E5] dark:hover:bg-[#132C33]';
@@ -447,11 +641,11 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                         }
 
                         return (
-                          <div key={oIdx} className="space-y-1.5">
+                          <div key={`${currentMC.id}-opt-${origOptIdx}`} className="space-y-1.5">
                             <button
                               type="button"
                               disabled={checked}
-                              onClick={() => handleSelectMCOption(currentMC, oIdx)}
+                              onClick={() => handleSelectMCOption(currentMC, origOptIdx)}
                               className={`w-full text-left p-3.5 rounded-xl border transition-colors flex items-start gap-3 ${
                                 checked ? 'cursor-default' : 'cursor-pointer'
                               } ${rowClass}`}
@@ -465,7 +659,7 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                                       : 'bg-[#EFF3F4] dark:bg-[#0F2329] border-[#BFCBCE] dark:border-[#1E414B] text-[#142328] dark:text-[#E7F2F4]'
                                 }`}
                               >
-                                {OPTION_LETTERS[oIdx]}
+                                {OPTION_LETTERS[dispIdx]}
                               </span>
                               <span className="text-sm leading-relaxed flex-1 pt-0.5">{opt}</span>
                               {checked && isCorrectOpt && (
@@ -479,9 +673,9 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                             {checked && (
                               <div className="ml-4 pl-3 border-l-2 border-[#BFCBCE] dark:border-[#1E414B] text-xs text-[#3E5259] dark:text-[#A9C4CB] leading-relaxed">
                                 <span className="font-semibold text-[#142328] dark:text-[#E7F2F4]">
-                                  Giải thích {OPTION_LETTERS[oIdx]}:{' '}
+                                  Giải thích {OPTION_LETTERS[dispIdx]}:{' '}
                                 </span>
-                                {currentMC.optionExplanations[oIdx]}
+                                {currentMC.optionExplanations[origOptIdx]}
                               </div>
                             )}
                           </div>
@@ -516,14 +710,14 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                       </button>
 
                       <span className="font-mono-tabular text-xs text-[#5C7077] dark:text-[#7898A1]">
-                        {safeIdx + 1} / {filteredMC.length}
+                        {safeIdx + 1} / {displayedMC.length}
                       </span>
 
                       <button
                         type="button"
-                        disabled={safeIdx >= filteredMC.length - 1}
+                        disabled={safeIdx >= displayedMC.length - 1}
                         onClick={() =>
-                          setCurrentIdx((i) => Math.min(filteredMC.length - 1, i + 1))
+                          setCurrentIdx((i) => Math.min(displayedMC.length - 1, i + 1))
                         }
                         className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F4C5C] dark:bg-[#0D9488] hover:bg-[#156073] dark:hover:bg-[#14B8A6] disabled:opacity-40 text-xs font-semibold text-[#EFF3F4] dark:text-[#042F2E] cursor-pointer min-h-[40px]"
                       >
@@ -574,9 +768,18 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                   <span className="font-medium text-[#C85A32] dark:text-[#F59E0B]">
                     TN Đúng / Sai (4 ý a–d)
                   </span>
+                  {mixMode && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 font-semibold text-[#0F4C5C] dark:text-[#2DD4BF]">
+                        <Shuffle className="w-3 h-3" aria-hidden="true" />
+                        Đang trộn thứ tự bài
+                      </span>
+                    </>
+                  )}
                 </div>
                 <span className="font-mono-tabular">
-                  {safeTfIdx + 1}/{filteredTF.length}
+                  {safeTfIdx + 1}/{displayedTF.length}
                 </span>
               </div>
 
@@ -707,13 +910,13 @@ export const PracticeView: React.FC<PracticeViewProps> = ({
                 </button>
 
                 <span className="font-mono-tabular text-xs text-[#5C7077] dark:text-[#7898A1]">
-                  {safeTfIdx + 1} / {filteredTF.length}
+                  {safeTfIdx + 1} / {displayedTF.length}
                 </span>
 
                 <button
                   type="button"
-                  disabled={safeTfIdx >= filteredTF.length - 1}
-                  onClick={() => setCurrentTfIdx((i) => Math.min(filteredTF.length - 1, i + 1))}
+                  disabled={safeTfIdx >= displayedTF.length - 1}
+                  onClick={() => setCurrentTfIdx((i) => Math.min(displayedTF.length - 1, i + 1))}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0F4C5C] dark:bg-[#0D9488] hover:bg-[#156073] dark:hover:bg-[#14B8A6] disabled:opacity-40 text-xs font-semibold text-[#EFF3F4] dark:text-[#042F2E] cursor-pointer min-h-[40px]"
                 >
                   <span>Bài tiếp</span>
