@@ -29,6 +29,9 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps && npm install --no-save esbuild@^0.28.0
 
+      - name: Ensure relative base for GitHub Pages
+        run: node -e "const fs = require('fs'); const p = 'vite.config.ts'; let c = fs.readFileSync(p, 'utf8'); c = c.replace(/base:\s*['\"][^'\"]*['\"],?\n?/, ''); c = c.replace(/return\s*\{/, \"return {\n    base: './',\"); fs.writeFileSync(p, c);"
+
       - name: Build
         run: npm run build
 
